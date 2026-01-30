@@ -1,0 +1,83 @@
+from google.colab import drive
+drive.mount('/content/drive')
+import os
+
+src = "/content/new_pothole_dataset"
+for split in ["train", "valid", "test"]:
+    lbl_dir = os.path.join(src, split, "labels")
+    new_lbl = os.path.join(src, split, "labels_yolo")
+    os.makedirs(new_lbl, exist_ok=True)
+
+    for file in os.listdir(lbl_dir):
+        with open(os.path.join(lbl_dir, file)) as f:
+            lines = f.readlines()
+
+        new_lines = []
+        for line in lines:
+            p = list(map(float, line.split()))
+            cls = int(p[0])
+            xs = p[1::2]
+            ys = p[2::2]
+
+            x1, x2 = min(xs), max(xs)
+            y1, y2 = min(ys), max(ys)
+
+            xc = (x1+x2)/2
+            yc = (y1+y2)/2
+            w = x2-x1
+            h = y2-y1
+
+            new_lines.append(f"{cls} {xc} {yc} {w} {h}\n")
+
+        with open(os.path.join(new_lbl, file), "w") as f:
+            f.writelines(new_lines)
+%%writefile /content/new_pothole_dataset/data.yaml
+path: /content/new_pothole_dataset
+train: train/images
+val: valid/images
+
+nc: 1
+names: ["pothole"]
+import glob, os
+
+def clean(dir):
+    for f in glob.glob(dir+"/*.txt"):
+        good=[]
+        with open(f) as r:
+            for l in r:
+                p=list(map(float,l.split()))
+                if len(p)==5 and all(0<=v<=1 for v in p[1:]):
+                    good.append(" ".join(map(str,p)))
+        if good:
+            open(f,"w").write("\n".join(good))
+        else:
+            os.remove(f)
+
+clean("/content/new_pothole_dataset/train/labels")
+clean("/content/new_pothole_dataset/valid/labels")
+!rm -rf /content/new_pothole_dataset
+!unzip "/content/drive/MyDrive/New pothole detection.v2i.yolov8-obb.zip" -d /content/new_pothole_dataset
+model = YOLO("yolo11l-obb.pt")
+
+model.train(
+    data="/content/new_pothole_dataset/data.yaml",
+    task="obb",
+
+    epochs=50,
+    imgsz=448,
+    batch=8,
+    device=0,
+    workers=4,
+    amp=True,
+
+    lr0=0.002,
+    patience=20,
+
+    mosaic=0.3,
+    fliplr=0.5,
+    mixup=0.0,
+    cache=False
+)
+from google.colab import drive
+drive.mount('/content/drive')
+!find /content -type f -name "best.pt"
